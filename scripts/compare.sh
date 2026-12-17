@@ -84,11 +84,14 @@ measure "models" "proxy" "$PROXY_BASE" "GET" "/models"
 if [[ "$MODE" == "unauthenticated" ]]; then
   say "SAIL_API_KEY not set: only connectivity + status/header consistency is measured."
   say "Set SAIL_API_KEY to test authenticated /models, chat completions, and SSE."
-else
-  for _ in $(seq 2 "$ROUNDS"); do
-    measure "models" "direct" "$DIRECT_BASE" "GET" "/models"
-    measure "models" "proxy" "$PROXY_BASE" "GET" "/models"
-  done
+fi
+
+for _ in $(seq 2 "$ROUNDS"); do
+  measure "models" "direct" "$DIRECT_BASE" "GET" "/models"
+  measure "models" "proxy" "$PROXY_BASE" "GET" "/models"
+done
+
+if [[ "$MODE" == "authenticated" ]]; then
 
   if [[ -z "$MODEL" ]]; then
     MODEL="$(python3 - "$TMP/last_direct_body" <<'PY'
@@ -122,7 +125,7 @@ PY
       base="$DIRECT_BASE"
       [[ "$target" == "proxy" ]] && base="$PROXY_BASE"
       for _ in $(seq 1 "$SSE_ROUNDS"); do
-        res="$(python3 "$(dirname "$0")/sse_probe.py" "$base" "$API_KEY" "$MODEL" 32 "$TIMEOUT")"
+        res="$(SAIL_API_KEY="$API_KEY" python3 "$(dirname "$0")/sse_probe.py" "$base" "$MODEL" 32 "$TIMEOUT")"
         say "  $target: $res"
       done
     done

@@ -97,7 +97,7 @@ curl -N -sS https://sail-api-proxy.vercel.app/v1/chat/completions \
 ```bash
 cd sail-api-proxy
 
-# 未设置 Key：只测连通性与 401 状态/响应头一致性
+# 未设置 Key：只测 /models 延迟与 401 状态/响应头一致性
 ROUNDS=10 ./scripts/compare.sh
 
 # 完整测试（需要可用的 Sail Research API Key；Key 只在进程环境中使用）
@@ -114,7 +114,7 @@ SAIL_API_KEY="$SAIL_API_KEY" ROUNDS=20 CHAT_ROUNDS=5 SSE_ROUNDS=3 ./scripts/comp
 可单独运行 SSE 探测：
 
 ```bash
-python3 scripts/sse_probe.py https://sail-api-proxy.vercel.app/v1 "$SAIL_API_KEY" "<model-id>" 32 180
+SAIL_API_KEY="$SAIL_API_KEY" python3 scripts/sse_probe.py https://sail-api-proxy.vercel.app/v1 "<model-id>" 32 180
 ```
 
 手动对比单次延迟：
@@ -131,6 +131,18 @@ curl -sS -o /dev/null -w 'proxy:  code=%{http_code} ttfb=%{time_starttransfer}s 
   https://sail-api-proxy.vercel.app/v1/models
 ```
 
+## 实际部署与验证（2026-12-17）
+
+- 项目：`xsec-labs/sail-api-proxy`（Hobby 套餐，未升级），Production URL：`https://sail-api-proxy.vercel.app`，Base URL：`https://sail-api-proxy.vercel.app/v1`。
+- 部署：Vercel CLI 59.0.0，`framework: null`，仅静态文件 + External Rewrite，无 Serverless/Edge Functions；验证时 API Key 仅通过临时环境变量 `SAIL_API_KEY` 使用，未写入仓库或 Vercel 项目环境变量。
+- `/v1/models`（带 Key）：直连与中转均 10/10 HTTP 200，返回相同 12 个模型 ID；10 次采样 TTFB p50/p95 直连 757/1705 ms、中转 482/3707 ms（中转含 1 次慢样本），单次配对 742 ms vs 462 ms。
+- 普通 Chat Completions（`moonshotai/Kimi-K3`，`max_tokens=8`）：直连与中转均返回 HTTP 200 合法 JSON；单次配对总耗时直连 1932 ms vs 中转 1716 ms。
+- SSE 流式（`stream: true`）：中转 HTTP 200，`content-type: text/event-stream`、`transfer-encoding: chunked`，TTFB/首个事件 793 ms，总耗时 1377 ms，17 个 `data:` 事件，收到 `[DONE]`，块间最大间隔 224 ms；直连 HTTP 200，TTFB 877 ms，总耗时 1427 ms，15 个事件，收到 `[DONE]`，最大间隔 206 ms。未观察到响应缓冲或流中断。
+- 鉴权透传：无 Key / 无效 Key 分别返回上游 401 JSON（与直连一致）；有效 Key 返回 200。
+- 缓存：中转响应带 `cache-control: no-store, no-cache, must-revalidate, max-age=0`、`cdn-cache-control: no-store`，连续请求均为 `x-vercel-cache: MISS`。
+- 路由边界：`/` 返回静态页 200；`/vercel.json`、`/README.md`、`/scripts/compare.sh`、`/api/test`、`/v1/../models` 均 404。
+- 上游账号的促销额度会触发 HTTP 429（`rate_limit_error`，带 `Retry-After`），代理原样透传状态码和响应；等待额度恢复后可继续请求。代理自身不重试。
+
 ## 平台限制与注意事项
 
 - **TTFT 超时 120 秒**：Vercel CDN 对 external origin 最多等待 120 秒直到收到第一个字节（全套餐一致）；超过会返回 504。收到首字节后，只要上游持续发送数据且相邻数据间隔不超过 120 秒，长流式响应可以持续超过 2 分钟。因此非流式超长推理或上游超过 120 秒无任何输出的请求可能被 Vercel 中断；长生成建议使用 `stream: true`。
@@ -141,3 +153,4 @@ curl -sS -o /dev/null -w 'proxy:  code=%{http_code} ttfb=%{time_starttransfer}s 
 - **套餐**：部署仅使用现有账户套餐；未开通/升级 Pro。Hobby 套餐受 Vercel 的配额与使用条款约束；如流量增大需自行评估。
 - **SSE 缓冲**：Vercel 平台层 External Rewrite 不经过 Next.js/Serverless 代码，理论上逐块转发；Next.js 自身的 `rewrites` 在开启 gzip 时存在已知 SSE 缓冲问题（vercel/next.js#102264），本项目不使用 Next.js，规避该问题。部署后仍应以 `sse_probe.py` 的 TTFB、首事件耗时和最大块间隔为准。
 - **请求体**：API 请求体全部透传；本项目没有函数层 4.5 MB payload 限制（该限制适用于 Vercel Functions）。超大请求体仍受 Vercel CDN 及上游自身限制约束。
+- **上游限流**：上游账户额度/限流返回的 429、`Retry-After` 等会原样透传；代理不重试，避免重复计费。

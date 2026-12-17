@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure SSE delivery through an OpenAI-compatible /v1 endpoint.
 
-Usage: sse_probe.py <base_url> <api_key> <model> [max_tokens] [timeout_s]
+Usage: SAIL_API_KEY=... sse_probe.py <base_url> <model> [max_tokens] [timeout_s]
 
 Prints one JSON object with status, TTFB, time to first SSE event, total time,
 largest gap between received chunks, event count, and [DONE] presence.
@@ -10,6 +10,7 @@ The API key is sent only in the Authorization header and never printed.
 
 import http.client
 import json
+import os
 import ssl
 import sys
 import time
@@ -118,11 +119,14 @@ def probe(base_url, api_key, model, max_tokens, timeout):
 
 
 def main():
-    if len(sys.argv) < 4:
+    if len(sys.argv) < 3:
         raise SystemExit(__doc__)
-    base_url, api_key, model = sys.argv[1], sys.argv[2], sys.argv[3]
-    max_tokens = int(sys.argv[4]) if len(sys.argv) > 4 else 32
-    timeout = float(sys.argv[5]) if len(sys.argv) > 5 else 180.0
+    api_key = os.environ.get("SAIL_API_KEY", "")
+    if not api_key:
+        raise SystemExit("SAIL_API_KEY environment variable is required")
+    base_url, model = sys.argv[1], sys.argv[2]
+    max_tokens = int(sys.argv[3]) if len(sys.argv) > 3 else 32
+    timeout = float(sys.argv[4]) if len(sys.argv) > 4 else 180.0
     print(json.dumps(probe(base_url, api_key, model, max_tokens, timeout)))
 
 
