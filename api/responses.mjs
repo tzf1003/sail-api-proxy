@@ -38,14 +38,24 @@ export default {
     const headers = new Headers(request.headers);
     for (const name of REQUEST_STRIP) headers.delete(name);
     headers.set("accept-encoding", "identity");
-    headers.set("X-Sail-Service-Tier", SERVICE_TIER);
+
+    let body;
+    let injectFlex = false;
+    if (request.body && request.method !== "GET" && request.method !== "HEAD") {
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      body = bytes;
+      try {
+        const parsed = JSON.parse(new TextDecoder().decode(bytes));
+        injectFlex = parsed?.background === true;
+      } catch {
+        injectFlex = false;
+      }
+    }
+    if (injectFlex) headers.set("X-Sail-Service-Tier", SERVICE_TIER);
 
     const search = new URL(request.url).search;
     const init = { method: request.method, headers, redirect: "manual" };
-    if (request.body && request.method !== "GET" && request.method !== "HEAD") {
-      init.body = request.body;
-      init.duplex = "half";
-    }
+    if (body !== undefined) init.body = body;
 
     let upstream;
     try {
@@ -65,7 +75,11 @@ export default {
     for (const [key, value] of Object.entries(NO_STORE_HEADERS)) {
       responseHeaders.set(key, value);
     }
-    responseHeaders.set("x-sail-proxy-service-tier", SERVICE_TIER);
+    if (injectFlex) {
+      responseHeaders.set("x-sail-proxy-service-tier", SERVICE_TIER);
+    } else {
+      responseHeaders.delete("x-sail-proxy-service-tier");
+    }
 
     return new Response(upstream.body, {
       status: upstream.status,
