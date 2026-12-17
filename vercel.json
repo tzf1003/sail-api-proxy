@@ -3,6 +3,14 @@
   "framework": null,
   "rewrites": [
     {
+      "source": "/v1/responses",
+      "destination": "/api/responses"
+    },
+    {
+      "source": "/v1/responses/",
+      "destination": "/api/responses"
+    },
+    {
       "source": "/v1/:path*",
       "destination": "https://api.sailresearch.com/v1/:path*"
     }
