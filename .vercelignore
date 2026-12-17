@@ -1,0 +1,6 @@
+.vercel
+node_modules
+.env
+.env.*
+README.md
+scripts
